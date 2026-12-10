@@ -2,27 +2,62 @@ The memory spacing and size of the kernel image is very important in the DC
 as we need to consider the constraints, so we need to be careful, to not overwrite
 ourselfs, when extracting the image.
 
-TODO: Put the uncompressed image at the right place, and don't depend on
-sh-boot to copy the image somewhere and prevent the decompression.
+Values from linux-7.3.1 + sh-boot 7343119 (readelf on vmlinux,
+arch/sh/boot/compressed/vmlinux and kernel-boot.elf). Main RAM is,
+8C000000-8CFFFFFF (P1, cached), uncached alias AC000000-ACFFFFFF (P2).
+
+Boot flow:
+  1. Boot ROM loads IP.BIN at 8C008000, 1ST_READ.BIN at 8C010000, jumps here
+  2. sh-boot kernel-boot.S writes boot params to 8C001000, jumps to the zImage
+     where the ROM loaded it (8C01007C), no copy since sh-boot 7343119
+     (before: byte-copy to 8C210000, then head_32.S relocated again)
+  3. arch/sh/boot/compressed/head_32.S relocates itself to its link address
+     8C600000 (CONFIG_BOOT_LINK_OFFSET), copying from the end backwards
+  4. misc.c decompresses vmlinux to 8C002000 (via AC002000, uncached),
+     jumps to the kernel entry 8C002000
 
 
-8C002000	Linux Kernel		not sure what that means, comes from sh-elf-readelf -a vmlinux
-		Entry Point		
-					
-8C008000	IP.BIN			DC deault Bootloader entry
-8C010000	1ST_READ.BIN		DC default entrypoint
- .					sh-boot entry, copies data to BOOT_LINK_OFFSET 8C600000
- .					sh-boot/tools/dreamcast/kernel-boot.S
+8C000000	Start of memory
+8C001000	Zero page		boot params (MOUNT_ROOT_RDONLY, ..., INITRD_*), written
+ .					by kernel-boot.S; command line at 8C001100
+ .					= vmlinux _text (CONFIG_ZERO_PAGE_OFFSET)
+8C002000	Linux Kernel		vmlinux _stext / entry point (CONFIG_ENTRY_OFFSET)
+ .		Entry Point		decompressed vmlinux is written from here on
+ .
+8C008000	IP.BIN			DC default bootloader entry (overwritten by vmlinux)
+8C010000	1ST_READ.BIN		DC default entrypoint, sh-boot kernel-boot.S start
+8C01007C	 zImage (as loaded)	_binary_zImage_bin_start, kernel-boot.S jumps here
+ .					sh-boot/tools/dreamcast/kernel-boot.S L_entry
+ .
+8C29609C	end of 1ST_READ.BIN	~2.5 MB (zImage 0x286020 bytes, no initrd)
  .
  .
-8C510000 	end of 1ST_READ.BIN	binary ends about here for around 5 MB
+8C42D8A0	end of vmlinux		_end incl. bss, ~4.2 MB uncompressed
  .
-8C600000        zImage/vmlinux         	Linux Relocation address in sh-boot kernel-boot.S L_entry 
- .                               	arch/sh/boot/compressed/head_32.S
+ .		free			~1.7 MB headroom for kernel growth
  .
+8C5FFFFF	LIMIT: vmlinux _end	decompressed kernel must end below 8C600000, or it
+ .					overwrites the running decompressor
+8C600000	zImage (relocated)	decompressor 'startup', link address of
+ .					arch/sh/boot/compressed/head_32.S
+ .					(PAGE_OFFSET + MEMORY_START + BOOT_LINK_OFFSET)
+8C884000	 decompressor stack	init_stack .. 8C886000
+8C886020	 end of zImage data	end of the image copied by head_32.S, bss follows
+8C88B010	 end of decompressor	_end, heap starts (free_mem_ptr)
+ .		 heap			HEAP_SIZE 0x400000 (HAVE_KERNEL_BZIP2=y)
+8CC8B010	 end of heap
  .
- .
- .
-8CD80000	end of vmlinux		Linux kernel ends around here for uncompressed 7.5 MB
+ .		free
  .
 8CFFFFFF	End of memory
+
+
+Constraints:
+  - vmlinux _end < 8C600000 (decompressor link address). Grows with the
+    kernel config; check with: readelf -sW vmlinux | grep -w _end
+  - The zImage loaded at 8C01007C must not overlap its relocation target:
+    8C01007C + zImage size < 8C600000 (backwards copy would still be safe
+    for a small overlap, but the ROM-loaded 1ST_READ.BIN also has to fit).
+  - Decompressor _end + heap (8CC8B010) must stay below 8D000000.
+  - Raising CONFIG_BOOT_LINK_OFFSET gives the kernel more room, but moves the
+    decompressor + 4 MB heap up: BOOT_LINK_OFFSET + ~2.6 MB + 4 MB < 16 MB.
