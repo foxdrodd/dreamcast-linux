@@ -1,0 +1,71 @@
+From: Florian Fuchs <fuchsfl@gmail.com>
+Date: Tue, 15 Dec 2026 17:00:00 +0100
+Subject: [PATCH] sh: mm: Fix double mmap_read_unlock() on SIGBUS and SIGSEGV
+ faults
+
+mm_fault_error() releases mmap_lock before it looks at the error bits,
+but both of its error branches release it a second time:
+do_sigbus() calls mmap_read_unlock() itself, and the VM_FAULT_SIGSEGV
+case goes through bad_area() -> __bad_area(), which unlocks too.
+
+The second up_read() leaves the rwsem count off by one. The next
+mmap_write_lock() on that mm never succeeds, so a process killed by
+such a fault hangs in D state in exit_mmap() forever:
+
+  rwsem_down_write_slowpath <- down_write <- exit_mmap <- __mmput
+  <- do_exit <- do_group_exit
+
+Touching a shared file mapping beyond EOF is enough to trigger it
+(VM_FAULT_SIGBUS); stress-ng's bad-altstack, cpu-sched and cyclic
+stressors leave several such tasks behind.
+
+Let do_sigbus() expect the lock to be released already and use
+bad_area_nosemaphore() for VM_FAULT_SIGSEGV, as other architectures
+do. bad_area() has no users left; remove it.
+
+---
+ arch/sh/mm/fault.c | 14 ++------------
+ 1 file changed, 2 insertions(+), 12 deletions(-)
+
+diff --git a/arch/sh/mm/fault.c b/arch/sh/mm/fault.c
+--- a/arch/sh/mm/fault.c
++++ b/arch/sh/mm/fault.c
+@@ -282,26 +282,16 @@
+ }
+ 
+ static noinline void
+-bad_area(struct pt_regs *regs, unsigned long error_code, unsigned long address)
+-{
+-	__bad_area(regs, error_code, address, SEGV_MAPERR);
+-}
+-
+-static noinline void
+ bad_area_access_error(struct pt_regs *regs, unsigned long error_code,
+ 		      unsigned long address)
+ {
+ 	__bad_area(regs, error_code, address, SEGV_ACCERR);
+ }
+ 
++/* Called by mm_fault_error() with mmap_lock already released. */
+ static void
+ do_sigbus(struct pt_regs *regs, unsigned long error_code, unsigned long address)
+ {
+-	struct task_struct *tsk = current;
+-	struct mm_struct *mm = tsk->mm;
+-
+-	mmap_read_unlock(mm);
+-
+ 	/* Kernel mode? Handle exceptions or die: */
+ 	if (!user_mode(regs))
+ 		no_context(regs, error_code, address);
+@@ -347,7 +337,7 @@
+ 		if (fault & VM_FAULT_SIGBUS)
+ 			do_sigbus(regs, error_code, address);
+ 		else if (fault & VM_FAULT_SIGSEGV)
+-			bad_area(regs, error_code, address);
++			bad_area_nosemaphore(regs, error_code, address);
+ 		else
+ 			BUG();
+ 	}
+-- 
+2.43.0

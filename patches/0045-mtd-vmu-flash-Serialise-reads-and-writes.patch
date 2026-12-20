@@ -1,0 +1,109 @@
+From: Florian Fuchs <fuchsfl@gmail.com>
+Date: Tue, 15 Dec 2026 19:00:00 +0100
+Subject: [PATCH] mtd: vmu-flash: Serialise reads and writes
+
+The card keeps the state of the block transfer in flight (blockread,
+readloc, read) and the per-partition caches in struct memcard, and the
+only guard is the maple busy flag, tested and set non-atomically.  MTD
+does not serialise _read/_write, so two readers (/dev/mtd0, mtdblock,
+the nvmem sysfs file) run maple_vmu_read_block() concurrently: one
+clears card->blockread while the other copies from it into the cache,
+
+  BUG: unable to handle kernel NULL pointer dereference at 000001e0
+  PC is at memcpy+0x14a
+   maple_vmu_read_block+0x2f2 <- vmu_flash_read+0x12e <- mtd_read
+   <- mtd_nvmem_reg_read <- bin_attr_nvmem_read <- vfs_read
+
+and before that, reads fail with -EIO or return another reader's block.
+stress-ng's dev stressor hits it, as do two parallel md5sum </dev/mtd0.
+
+Take a per-card mutex around the MTD read and write hooks, and copy the
+block into the cache from the local buffer rather than card->blockread.
+
+---
+diff --git a/drivers/mtd/maps/vmu-flash.c b/drivers/mtd/maps/vmu-flash.c
+--- a/drivers/mtd/maps/vmu-flash.c
++++ b/drivers/mtd/maps/vmu-flash.c
+@@ -9,6 +9,7 @@
+ #include <linux/slab.h>
+ #include <linux/sched.h>
+ #include <linux/delay.h>
++#include <linux/mutex.h>
+ #include <linux/maple.h>
+ #include <linux/mtd/mtd.h>
+ #include <linux/mtd/map.h>
+@@ -46,6 +47,7 @@
+ 	int read;
+ 	__be32 readloc;
+ 	unsigned char *blockread;
++	struct mutex lock;	/* one block transfer at a time */
+ 	struct vmupart *parts;
+ 	struct mtd_info *mtd;
+ };
+@@ -238,7 +240,7 @@
+ 			card->blocklen/card->readcnt);
+ 
+ 		memcpy(pcache->buffer + (card->blocklen/card->readcnt) * x,
+-			card->blockread, card->blocklen/card->readcnt);
++			blockread, card->blocklen/card->readcnt);
+ 		card->blockread = NULL;
+ 		pcache->block = num;
+ 		pcache->jiffies_atc = jiffies;
+@@ -526,6 +528,38 @@
+ 	return error;
+ }
+ 
++/*
++ * The card holds the state of the one block transfer in flight
++ * (blockread, readloc, read) and the partition caches, and the maple
++ * busy flag is not a lock: serialise all MTD reads and writes, which
++ * can come concurrently through /dev/mtdX, mtdblock and nvmem.
++ */
++static int vmu_flash_read_locked(struct mtd_info *mtd, loff_t from,
++	size_t len, size_t *retlen, u_char *buf)
++{
++	struct mdev_part *mpart = mtd->priv;
++	struct memcard *card = maple_get_drvdata(mpart->mdev);
++	int ret;
++
++	mutex_lock(&card->lock);
++	ret = vmu_flash_read(mtd, from, len, retlen, buf);
++	mutex_unlock(&card->lock);
++	return ret;
++}
++
++static int vmu_flash_write_locked(struct mtd_info *mtd, loff_t to,
++	size_t len, size_t *retlen, const u_char *buf)
++{
++	struct mdev_part *mpart = mtd->priv;
++	struct memcard *card = maple_get_drvdata(mpart->mdev);
++	int ret;
++
++	mutex_lock(&card->lock);
++	ret = vmu_flash_write(mtd, to, len, retlen, buf);
++	mutex_unlock(&card->lock);
++	return ret;
++}
++
+ static void vmu_flash_sync(struct mtd_info *mtd)
+ {
+ 	/* Do nothing here */
+@@ -570,8 +604,8 @@
+ 	mtd_cur->flags = MTD_WRITEABLE|MTD_NO_ERASE;
+ 	mtd_cur->size = part_cur->numblocks * card->blocklen;
+ 	mtd_cur->erasesize = card->blocklen;
+-	mtd_cur->_write = vmu_flash_write;
+-	mtd_cur->_read = vmu_flash_read;
++	mtd_cur->_write = vmu_flash_write_locked;
++	mtd_cur->_read = vmu_flash_read_locked;
+ 	mtd_cur->_sync = vmu_flash_sync;
+ 	mtd_cur->writesize = card->blocklen;
+ 
+@@ -657,6 +691,7 @@
+ 	card->writecnt = basic_flash_data >> 12 & 0xF;
+ 	card->readcnt = basic_flash_data >> 8 & 0xF;
+ 	card->removable = basic_flash_data >> 7 & 1;
++	mutex_init(&card->lock);
+ 
+ 	card->partition = 0;
+ 

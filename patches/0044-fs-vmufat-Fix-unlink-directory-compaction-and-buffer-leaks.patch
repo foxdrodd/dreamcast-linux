@@ -1,0 +1,374 @@
+From: Florian Fuchs <fuchsfl@gmail.com>
+Date: Tue, 15 Dec 2026 18:00:00 +0100
+Subject: [PATCH] fs: vmufat: Fix unlink directory compaction and buffer leaks
+
+Directory entries are packed: the first empty slot ends the directory.
+vmufat_remove_inode() fills the freed slot with the last entry, but when
+the directory ends exactly at a block boundary (16, 32, ... files) the
+search for the end finds slot 0 of the next block, does l-- and copies
+from and zeroes 32 bytes *before* that buffer.  The freed slot is left
+empty, every entry behind it disappears, and the zeroing hits whatever
+precedes the buffer in memory.  With 16 files, "rm f3" leaves 3 files
+visible; with 32 files, "rm f5" leaves 5.  The lost files keep their
+FAT chains, so the blocks leak too.
+
+The same function used 'found' uninitialised, returned with the
+superblock mutex held when the entry was missing, freed the FAT chain
+before it knew it could update the directory, overwrote in->i_ino for
+the zero block file, and unlink returned 0 on failure without dropping
+the link count.
+
+Rewrite it: locate the entry and the last used entry and read every
+buffer first, then free the FAT chain and move the entry, with a single
+unlock path.  vmufat_unlink() returns the error and clears the link
+count on success.
+
+Also fix the buffer head leaks that made every mount cost memory
+(300 mount/cat/umount cycles took 3.5 MB of a 16 MB Dreamcast; each
+leaked reference pins its page once the block device is closed):
+- vmufat_count_files() and vmufat_count_file_space() never released
+  the last directory block.  getattr() on the root calls the former,
+  so every stat of the mount point leaked one; statfs() leaked two.
+- vmufat_fill_super() never released the root block on success.
+
+And:
+- vmufat_inode_create() unlocked the mutex twice when a directory block
+  could not be read, and leaked the buffer and returned 0 with a negative
+  dentry when the directory was full.
+- vmufat_readdir() leaked its scratch buffer on a read error and stored
+  the bool from ->actor() in an int tested for < 0, so it never stopped
+  when the user buffer filled.  Use dir_emit_dot/dotdot/dir_emit.
+
+---
+diff --git a/fs/vmufat/inode.c b/fs/vmufat/inode.c
+--- a/fs/vmufat/inode.c
++++ b/fs/vmufat/inode.c
+@@ -394,7 +394,6 @@
+ 		brelse(bh);
+ 		bh = vmufat_sb_bread(sb, i);
+ 		if (!bh) {
+-			mutex_unlock(&vmudetails->mutex);
+ 			error = -EIO;
+ 			goto clean_fat;
+ 		}
+@@ -405,6 +404,9 @@
+ 			}
+ 		}
+ 	}
++	/* directory full */
++	brelse(bh);
++	error = -ENOSPC;
+ 	goto clean_fat;
+ dir_space_found:
+ 	/* Have the directory entry
+@@ -454,31 +456,28 @@
+ 	int filenamelen, index, j, k;
+ 	int error = 0;
+ 	struct vmufat_file_info *saved_file = NULL;
+-	struct dentry *dentry;
+ 	struct inode *inode;
+ 	struct super_block *sb;
+ 	struct memcard *vmudetails;
+ 	struct buffer_head *bh = NULL;
+ 
+ 	inode = file_inode(filp);
+-	dentry = filp->f_path.dentry;
+ 	sb = inode->i_sb;
+ 	vmudetails = sb->s_fs_info;
+ 	index = ctx->pos;
+ 	/* handle . for this directory and .. for parent */
+ 	switch ((unsigned int) ctx->pos) {
+ 	case 0:
+-		error = ctx->actor(ctx, ".", 1, index++, inode->i_ino, DT_DIR);
++		if (!dir_emit_dot(filp, ctx))
++			return 0;
+ 		ctx->pos++;
+-		if (error < 0)
+-			return error;
++		index++;
+ 		fallthrough;
+ 	case 1:
+-		error = ctx->actor(ctx, "..", 2, index++,
+-			    dentry->d_parent->d_inode->i_ino, DT_DIR);
++		if (!dir_emit_dotdot(filp, ctx))
++			return 0;
+ 		ctx->pos++;
+-		if (error < 0)
+-			return error;
++		index++;
+ 	default:
+ 		break;
+ 	}
+@@ -495,7 +494,8 @@
+ 		brelse(bh);
+ 		bh = vmufat_sb_bread(sb, j);
+ 		if (!bh) {
+-			return -EIO;
++			error = -EIO;
++			goto finish;
+ 		}
+ 		for (k = (index - 2) % VMU_DIR_ENTRIES_PER_BLOCK;
+ 			k < VMU_DIR_ENTRIES_PER_BLOCK; k++) {
+@@ -518,11 +518,11 @@
+ 			}
+ 			filenamelen = strnlen(saved_file->fname,
+ 						VMUFAT_NAMELEN);
+-			error = ctx->actor(ctx, saved_file->fname, filenamelen,
+-				index++, saved_file->fblk, DT_REG);
+-			ctx->pos++;
+-			if (error < 0)
++			if (!dir_emit(ctx, saved_file->fname, filenamelen,
++				saved_file->fblk, DT_REG))
+ 				goto finish;
++			index++;
++			ctx->pos++;
+ 		}
+ 	}
+ finish:
+@@ -640,129 +640,95 @@
+ }
+ 
+ /*
+- * Delete inode by marking space as free in FAT
+- * no need to waste time and effort by actually
+- * wiping underlying data on media
++ * Delete a file: free its FAT chain and remove its directory entry.
++ * Directory entries are packed (the first empty slot ends the directory),
++ * so the last used entry is moved into the freed slot.  All buffers are
++ * read before anything is modified, so an I/O error leaves the volume as
++ * it was.
+  */
+-static void vmufat_remove_inode(struct inode *in)
++static int vmufat_remove_inode(struct inode *in)
+ {
+-	struct buffer_head *bh = NULL, *bh_old = NULL;
+-	struct super_block *sb;
+-	struct memcard *vmudetails;
+-	int i, j, k, l, x;
+-	bool found, first = true;
+-
+-	if (in->i_ino == VMUFAT_ZEROBLOCK)
+-		in->i_ino = 0;
+-	sb = in->i_sb;
+-	vmudetails = sb->s_fs_info;
+-	if (in->i_ino > vmudetails->fat_len * sb->s_blocksize / 2) {
+-		printk(KERN_ERR "VMUFAT: attempting to delete"
+-			"inode beyond device size");
+-		return;
++	struct buffer_head *bh = NULL, *bh_last = NULL, *b;
++	struct super_block *sb = in->i_sb;
++	struct memcard *vmudetails = sb->s_fs_info;
++	unsigned long ino = in->i_ino;
++	int x, j, i, k, lx, lj;
++	int error = -EIO;
++
++	if (ino == VMUFAT_ZEROBLOCK)
++		ino = 0;
++	if (ino > vmudetails->fat_len * sb->s_blocksize / 2) {
++		printk(KERN_ERR "VMUFAT: attempting to delete "
++			"inode beyond device size\n");
++		return -EIO;
+ 	}
+ 
+ 	mutex_lock(&vmudetails->mutex);
+-	if (vmufat_clean_fat(sb, in->i_ino)) {
+-		mutex_unlock(&vmudetails->mutex);
+-		goto failure;
+-	}
+ 
+-	/* Now clean the directory entry
+-	 * Have to walk through entries
+-	 * to find the appropriate entry */
++	/* Find the directory entry */
+ 	for (x = vmudetails->dir_bnum;
+ 		x > vmudetails->dir_bnum - vmudetails->dir_len; x--) {
+ 		brelse(bh);
+ 		bh = vmufat_sb_bread(sb, x);
+-		if (!bh) {
+-			mutex_unlock(&vmudetails->mutex);
+-			goto failure;
+-		}
++		if (!bh)
++			goto out;
+ 		for (j = 0; j < VMU_DIR_ENTRIES_PER_BLOCK; j++) {
+-			if (bh->b_data[j * VMU_DIR_RECORD_LEN] == 0) {
+-				mutex_unlock(&vmudetails->mutex);
+-				brelse(bh);
+-				goto failure;
+-			}
++			if (bh->b_data[j * VMU_DIR_RECORD_LEN] == 0)
++				goto not_found;
+ 			if (le16_to_cpu(((u16 *) bh->b_data)
+ 				[j * VMU_DIR_RECORD_LEN16 +
+-				VMUFAT_FIRSTBLOCK_OFFSET16]) == in->i_ino) {
+-				found = true;
+-				goto found_bk;
+-			}
++				VMUFAT_FIRSTBLOCK_OFFSET16]) == ino)
++				goto found;
+ 		}
+ 	}
+-found_bk:
+-	// actually found nothing - an error or failure of some sort
+-	if (!found) {
+-		brelse(bh);
+-		goto failure;
+-	}
+-	// have found the directory entry, so first we clean it out
+-	for (i = 0; i < VMU_DIR_RECORD_LEN; i++) {
+-		bh->b_data[i + (j * VMU_DIR_RECORD_LEN)] = 0;
+-	}
+-	mark_buffer_dirty(bh);
+-	// now test if there are further records
+-	found = false;
++not_found:
++	error = -ENOENT;
++	goto out;
++
++found:
++	/* Find the last used entry at or after (x, j) */
++	lx = x;
++	lj = j;
+ 	for (i = x; i > vmudetails->dir_bnum - vmudetails->dir_len; i--) {
+-		brelse(bh_old);
+-		bh_old = vmufat_sb_bread(sb, i);
+-		if (first) {
+-			for (l = j; l < VMU_DIR_ENTRIES_PER_BLOCK; l++) {
+-				if (first) {
+-					first = false;
+-					continue;
+-				}
+-				if (bh_old->b_data[l * VMU_DIR_RECORD_LEN]
+-					== 0) {
+-					found = true;
+-					goto found_final;
+-				}
+-			}
+-		} else {
+-			for (l = 0; l < VMU_DIR_ENTRIES_PER_BLOCK; l++) {
+-				if (bh_old->b_data[l * VMU_DIR_RECORD_LEN]
+-					== 0) {
+-					found = true;
+-					goto found_final;
+-				}
+-			}
++		b = vmufat_sb_bread(sb, i);
++		if (!b)
++			goto out;
++		for (k = (i == x) ? j + 1 : 0;
++			k < VMU_DIR_ENTRIES_PER_BLOCK; k++) {
++			if (b->b_data[k * VMU_DIR_RECORD_LEN] == 0)
++				break;
++			lx = i;
++			lj = k;
+ 		}
++		brelse(b);
++		if (k < VMU_DIR_ENTRIES_PER_BLOCK)
++			break;
+ 	}
+-found_final:
+-	if (!found) {
+-		// cleaned entry was final entry
+-		mutex_unlock(&vmudetails->mutex);
+-		brelse(bh_old);
+-		brelse(bh);
+-		return;
+-	}
+-	// copy the final entry into the empty slot and zero the final entry
+-	if (l == VMU_DIR_ENTRIES_PER_BLOCK) {
+-		l = 0;
+-		brelse(bh_old);
+-		bh_old = vmufat_sb_bread(sb, i - 1);
+-	} else {
+-		l--;
+-	}
+-	for (k = 0; k < VMU_DIR_RECORD_LEN; k++) {
+-		bh->b_data[k + (j * VMU_DIR_RECORD_LEN)] =
+-			bh_old->b_data[k + (l * VMU_DIR_RECORD_LEN)];
+-		bh_old->b_data[k + (l * VMU_DIR_RECORD_LEN)] = 0;
+-	}
++	bh_last = vmufat_sb_bread(sb, lx);
++	if (!bh_last)
++		goto out;
++
++	error = vmufat_clean_fat(sb, ino);
++	if (error)
++		goto out;
++
++	if (lx != x || lj != j)
++		memcpy(bh->b_data + j * VMU_DIR_RECORD_LEN,
++			bh_last->b_data + lj * VMU_DIR_RECORD_LEN,
++			VMU_DIR_RECORD_LEN);
++	memset(bh_last->b_data + lj * VMU_DIR_RECORD_LEN, 0,
++		VMU_DIR_RECORD_LEN);
+ 	mark_buffer_dirty(bh);
+-	mark_buffer_dirty(bh_old);
++	mark_buffer_dirty(bh_last);
++	error = 0;
++out:
+ 	mutex_unlock(&vmudetails->mutex);
++	brelse(bh_last);
+ 	brelse(bh);
+-	brelse(bh_old);
+-	return;
+-
+-failure:
+-	printk(KERN_WARNING "VMUFAT: Failure to read volume,"
+-		" could not delete inode - filesystem may be damaged\n");
+-	return;
++	if (error)
++		printk(KERN_WARNING "VMUFAT: could not delete inode %lu: "
++			"error %d - filesystem may be damaged\n", ino, error);
++	return error;
+ }
+ 
+ /*
+@@ -773,10 +739,13 @@
+  */
+ static int vmufat_unlink(struct inode *dir, struct dentry *dentry)
+ {
+-	struct inode *in;
+-	in = dentry->d_inode;
+-	vmufat_remove_inode(in);
+-	return 0;
++	struct inode *in = d_inode(dentry);
++	int error;
++
++	error = vmufat_remove_inode(in);
++	if (!error)
++		clear_nlink(in);
++	return error;
+ }
+ 
+ /* Update the directory record */
+diff --git a/fs/vmufat/super.c b/fs/vmufat/super.c
+--- a/fs/vmufat/super.c
++++ b/fs/vmufat/super.c
+@@ -241,6 +241,7 @@
+ 			}
+ 		}
+ 	}
++	brelse(bh);
+ 	return files_found;
+ }
+ 
+@@ -273,6 +274,7 @@
+ 			}
+ 		}
+ 	}
++	brelse(bh);
+ 	return files_available;
+ }
+ 
+@@ -474,8 +476,9 @@
+ 		ret = -EIO;
+ 		goto freebh_out;
+ 	}
+-	else 
+-		goto out;
++	/* vmudata holds everything we need from the root block */
++	brelse(bh);
++	goto out;
+ 
+ freebh_out:
+ 	brelse(bh);
