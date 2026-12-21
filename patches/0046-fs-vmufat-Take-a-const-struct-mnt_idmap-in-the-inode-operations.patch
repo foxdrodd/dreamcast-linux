@@ -1,0 +1,51 @@
+From fb8737690728998c2173eef51dfb1f9ec53b332c Mon Sep 17 00:00:00 2001
+From: Florian Fuchs <fuchsfl@gmail.com>
+Date: Mon, 21 Dec 2026 21:15:42 +0100
+Subject: [PATCH] fs: vmufat: Take a const struct mnt_idmap in the inode
+ operations
+
+Linux 7.4 made the idmap argument of the inode operations const
+(struct inode_operations ->create, ->getattr, ...), so vmufat failed
+to build with -Wincompatible-pointer-types:
+
+  fs/vmufat/inode.c:986:25: error: initialization of 'int (*)(const
+  struct mnt_idmap *, struct inode *, struct dentry *, umode_t)' from
+  incompatible pointer type 'int (*)(struct mnt_idmap *, ...)'
+
+Adapt vmufat_inode_create() and vmufat_getattr() to the new prototypes.
+
+Signed-off-by: Florian Fuchs <fuchsfl@gmail.com>
+---
+ fs/vmufat/inode.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/fs/vmufat/inode.c b/fs/vmufat/inode.c
+index d9d90b164..0ccd817a8 100644
+--- a/fs/vmufat/inode.c
++++ b/fs/vmufat/inode.c
+@@ -354,8 +354,8 @@ static void vmu_write_name(int recno, struct buffer_head *bh, char *name,
+ 	}
+ }
+ 
+-static int vmufat_inode_create(struct mnt_idmap *idmap, struct inode *dir,
+-	struct dentry *de, umode_t imode)
++static int vmufat_inode_create(const struct mnt_idmap *idmap,
++	struct inode *dir, struct dentry *de, umode_t imode)
+ {
+ 	int i, j, entry, error = 0, freeblock;
+ 	struct inode *inode;
+@@ -949,8 +949,9 @@ static int vmufat_read_folio(struct file *file, struct folio *folio)
+ 	return block_read_full_folio(folio, vmufat_get_block);
+ }
+ 
+-static int vmufat_getattr(struct mnt_idmap *idmap, const struct path *path,
+-	struct kstat *stat, u32 request_mask, unsigned int query_flags)
++static int vmufat_getattr(const struct mnt_idmap *idmap,
++	const struct path *path, struct kstat *stat, u32 request_mask,
++	unsigned int query_flags)
+ {
+ 	struct super_block *sb;
+ 	struct memcard *vmudetails;
+-- 
+2.43.0
+

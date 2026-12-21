@@ -29,11 +29,11 @@ Date:   Sun Jan 18 18:05:04 2004 -0800
 
 
 diff --git a/drivers/video/fbdev/pvr2fb.c b/drivers/video/fbdev/pvr2fb.c
-index 3f6384e631b1..da748e377716 100644
+index a6e7abca7..1006cfbc9 100644
 --- a/drivers/video/fbdev/pvr2fb.c
 +++ b/drivers/video/fbdev/pvr2fb.c
 @@ -171,8 +171,8 @@ static const struct fb_var_screeninfo pvr2_var = {
-        .vmode =        FB_VMODE_NONINTERLACED,
+ 	.vmode =	FB_VMODE_NONINTERLACED,
  };
  
 -static int cable_type = CT_VGA;
