@@ -48,7 +48,7 @@
 
 <!-- RELEASE: edit version here on each release -->
 <p>
-  <a class="download" href="https://github.com/foxdrodd/dreamcast-linux/releases/latest">Download v7.3.1</a>
+  <a class="download" href="https://github.com/foxdrodd/dreamcast-linux/releases/latest">Download v7.4</a>
 </p>
 
 <!-- Photos live in assets/pictures/. Copy a <figure> to add one. -->
@@ -74,13 +74,13 @@
 
 <h2>Boot log</h2>
 <p>
-  Linux 7.3.1 on a real Dreamcast, captured on the serial console (ttySC1, 115200 baud).
-  There is also a <a href="assets/boot-7.3.1.mp4">video of the boot, running fbdoom</a> and the
-  <a href="assets/dmesg.txt">raw dmesg</a>.
+  Linux 7.4 on a real Dreamcast, captured on the serial console (ttySC1, 115200 baud).
+  There is also the <a href="assets/dmesg.txt">raw dmesg</a> and a
+  <a href="assets/boot-7.3.1.mp4">video of the 7.3.1 boot, running fbdoom</a>.
 </p>
-<pre class="log" tabindex="0" aria-label="Boot log (dmesg) from Dreamcast Linux 7.3.1 on real hardware">Linux version 7.3.1 (root@build) (sh4-linux-gcc (GCC) 15.2.0, GNU ld 2.45.1) #11 PREEMPT Fri Oct 30 2026
+<pre class="log" tabindex="0" aria-label="Boot log (dmesg) from Dreamcast Linux 7.4 on real hardware">Linux version 7.4.0 (root@build) (sh4-linux-gcc (GCC) 15.2.0, GNU ld 2.45.1) #3 PREEMPT Mon Dec 21 2026
 Booting machvec: Sega Dreamcast
-Kernel command line: console=ttySC1,115200 panic=3 ip=dhcp
+Kernel command line: console=ttySC1,115200 panic=3 ip=dhcp carrier_timeout=10
 Zone ranges:
   Normal   [mem 0x000000000c000000-0x000000000cffffff]
 PVR=040205c1 CVR=00000000 PRR=00000000
@@ -88,12 +88,12 @@ I-cache : n_ways=1 n_sets=256 way_incr=8192
 D-cache : n_ways=1 n_sets=512 way_incr=16384
 virtual kernel memory layout:
     lowmem  : 0x8c000000 - 0x8d000000   (  16 MB) (cached)
-      .text : 0x8c001000 - 0x8c350178   (3388 kB)
+      .text : 0x8c001000 - 0x8c35b290   (3432 kB)
 SLUB: HWalign=32, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
 intc: Registered controller 'sh7750' with 20 IRQs
 Calibrating delay loop (skipped)... 199.50 BogoMIPS PRESET (lpj=399012)
 CPU: SH7750
-Memory: 11308K/16384K available (3384K kernel code, 202K rwdata, 436K rodata, 148K init, 94K bss, 4464K reserved)
+Memory: 11224K/16384K available (3428K kernel code, 202K rwdata, 440K rodata, 148K init, 95K bss, 4512K reserved)
 Performance Events: sh7750 support registered
 Advanced Linux Sound Architecture Driver Initialized.
 DMA: Registering g2_dmac handler (4 channels).
@@ -103,37 +103,40 @@ PCI: Fixing up device 0000:00:00.0
 maple: bus core now registered
 NET: Registered PF_INET protocol family
 TCP: Hash tables configured (established 1024 bind 1024)
-maple (null): detected Dreamcast Mouse: function 0x200: at (0, 0)
-maple (null): detected Dreamcast Controller: function 0x1: at (1, 0)
+maple (null): detected Dreamcast Controller: function 0x1: at (0, 0)
+maple (null): detected Keyboard: function 0x40: at (1, 0)
 maple (null): detected Dreamcast Controller: function 0x1: at (2, 0)
-maple (null): detected Keyboard: function 0x40: at (3, 0)
+maple (null): detected Dreamcast Mouse: function 0x200: at (3, 0)
 sq: Registering store queue API.
 maple (null): detected Visual Memory: function 0xE: at (2, 1)
 squashfs: version 4.0 (2009/01/31) Phillip Lougher
 Console: switching to colour frame buffer device 80x30
-fb0: NEC PowerVR2 (rev 1.1) frame buffer device, using 600k/8192k of video memory
+fb0: NEC PowerVR2 (rev 1.1) frame buffer device, using 600k/2048k of video memory
 fb0: Mode 640x480-16 pitch = 1280 cable: VGA video output: VGA
-sqremap:    NEC PowerVR2  [2048 pages]  va 0xe0000000   pa 0xa5000000
+sqremap:    NEC PowerVR2  [ 512 pages]  va 0xe0000000   pa 0xa5000000
 SuperH (H)SCI(F) driver initialized
 sh-sci.1: ttySC1 MMIO:0xffe80000 (irq = 56, base_baud = 0) is a scif
 printk: legacy console [ttySC1] enabled
 pvr2_dc: /dev/pvr ready (VRAM 8MB, regs, TA FIFO, CH2-DMA submit)
+vramblk: 6144 KiB of VRAM at 0x5200000
 Dreamcast_visual_memory 2:01.E: VMU LCD at (2, 1) registered as vmu_lcd0
 lan_adapter (uninitialized): no MB86967 found (slot empty or modem fitted?)
-Dreamcast_visual_memory 2:01.E: VMU device at partition 0 has 200 user blocks with a root block at 255
+Dreamcast_visual_memory 2:01.E: VMU device at partition 0 has 240 user blocks with a root block at 255
 8139too 0000:00:00.0 eth0: RealTek RTL8139 at 0x(ptrval), 00:d0:f1:03:21:ca, IRQ 99
 PPP generic driver version 2.4.2
 SLIP: version 0.8.4-NET3.019-NEWTTY (dynamic channels, max=256).
 gdrom: CD-ROM DRIVE     from SE               with firmware 6.42
-gdrom: Registered with major number 254
+gdrom: Registered with major number 253
 cdrom: Uniform CD-ROM driver Revision: 3.20
-input: Keyboard as /devices/maple/3:00.40/input/input0
-input: Dreamcast Mouse as /devices/maple/0:00.200/input/input1
-input: Dreamcast Controller as /devices/maple/1:00.1/input/input2
+input: Keyboard as /devices/maple/1:00.40/input/input0
+input: Dreamcast Mouse as /devices/maple/3:00.200/input/input1
+input: Dreamcast Controller as /devices/maple/0:00.1/input/input2
 input: Dreamcast Controller as /devices/maple/2:00.1/input/input3
 AICA AICA: ALSA Driver for Yamaha AICA Super Intelligent Sound Processor
 8139too 0000:00:00.0 eth0: link up, 100Mbps, full-duplex, lpa 0xC1E1
-Sending DHCP requests ., OK
+Sending DHCP requests .
+random: crng init done
+., OK
 IP-Config: Got DHCP answer from 192.168.0.1, my address is 192.168.0.38
      device=eth0, hwaddr=00:d0:f1:03:21:ca, ipaddr=192.168.0.38, mask=255.255.255.0, gw=192.168.0.1
 ALSA device list:
@@ -141,7 +144,7 @@ ALSA device list:
 Freeing unused kernel image (initmem) memory: 148K
 Run /init as init process
 ISO 9660 Extensions: RRIP_1991A
-random: crng init done
+Adding 6140k swap on /dev/vramblk0.  Priority:10 extents:1 across:6140k SS
 
 root@dreamcast:/$ </pre>
 
@@ -154,7 +157,10 @@ root@dreamcast:/$ </pre>
   <dd>The Broadband Adapter (HIT-0400, RTL8139) and the LAN Adapter (HIT-0300) are both supported: TCP/IP, NFS mounts and remote login.</dd>
 
   <dt>VMU</dt>
-  <dd>The Visual Memory Unit is readable and writable as a block device, with the <code>vmufat</code> filesystem and the VMU LCD.</dd>
+  <dd>The Visual Memory Unit is readable and writable as a block device, with the <code>vmufat</code> filesystem and the VMU LCD, that shows a live status screen.</dd>
+
+  <dt>Swap in video RAM</dt>
+  <dd>A part of 6&nbsp;MB are used as swap space</dd>
 
   <dt>GD-ROM</dt>
   <dd>Native GD-ROM driver. Boot and mount the disc directly, or run from GDEMU or dcload.</dd>
@@ -180,16 +186,17 @@ root@dreamcast:/$ </pre>
 </p>
 
 <!-- LATEST RELEASE: hand-edited, update on each release -->
-<h3>v7.3.1, October 2026</h3>
+<h3>v7.4, December 2026</h3>
 <ul>
-  <li>Kernel update to Linux 7.3.1, with largely the same userland as 7.2.9.</li>
-  <li>Reliable VMU saves via vmufat</li>
-  <li>GD-ROM access is even more stable</li>
-  <li>Boots about 4 seconds faster: clearing the AICA sound RAM no longer takes hundreds of thousands of unaligned access traps.</li>
-  <li>A cleaner boot: no more stripes over the SEGA licence screen</li>
-  <li>Fixes for kernel oopses with PPP header compression and with unaligned accesses in branch delay slots.</li>
+  <li>Kernel update to Linux 7.4, with mostly the same userland as 7.3.1.</li>
+  <li>SH4 QEMU WebAssembly built of Dreamcast Linux that can run in the browser:   <a href="https://dreamcast-linux.pages.dev/">dreamcast-linux.pages.dev</a> </li>
+  <li>6&nbsp;MB of swap in the video RAM</li>
+  <li>The VMU LCD is used as a status screen: Tux shows the DHCP progress, the IP address, RAM and swap usage.</li>
+  <li>Reduced wait time for DHCP when no network cable is connected.</li>
+  <li>Fixes for VMU timeouts under memory pressure</li>
+  <li>dillo is added as a graphical X internet browser</li>
 </ul>
-<p><a href="https://github.com/foxdrodd/dreamcast-linux/releases/tag/7.3.1">Full release notes</a></p>
+<p><a href="https://github.com/foxdrodd/dreamcast-linux/releases/tag/7.4">Full release notes</a></p>
 
 <div class="table-wrap">
 <table>

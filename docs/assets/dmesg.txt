@@ -1,4 +1,4 @@
-Linux version 7.3.1 (root@bfa6af19c6b2) (sh4-linux-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.45.1) #11 PREEMPT Fri Oct 30 17:50:37 UTC 2026
+Linux version 7.4.0 (root@caa843cb0b61) (sh4-linux-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.45.1) #3 PREEMPT Mon Dec 21 20:52:45 UTC 2026
 Boot params:
 ... MOUNT_ROOT_RDONLY - 00000000
 ... RAMDISK_FLAGS     - 00000000
@@ -16,7 +16,7 @@ Early memory node ranges
 Initmem setup node 0 [mem 0x000000000c000000-0x000000000cffffff]
 pcpu-alloc: s0 r0 d32768 u32768 alloc=1*32768
 pcpu-alloc: [0] 0 
-Kernel command line: console=ttySC1,115200 panic=3 ip=dhcp
+Kernel command line: console=ttySC1,115200 panic=3 ip=dhcp carrier_timeout=10
 printk: log buffer data + meta data: 16384 + 51200 = 67584 bytes
 Dentry cache hash table entries: 2048 (order: 1, 8192 bytes, linear)
 Inode-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
@@ -33,9 +33,9 @@ virtual kernel memory layout:
     vmalloc : 0xc0000000 - 0xdfff5000   ( 511 MB)
     lowmem  : 0x8c000000 - 0x8d000000   (  16 MB) (cached)
             : 0xa0000000 - 0xc0000000   ( 512 MB) (uncached)
-      .init : 0x8c3f1000 - 0x8c416000   ( 148 kB)
-      .data : 0x8c350178 - 0x8c3f0b1c   ( 642 kB)
-      .text : 0x8c001000 - 0x8c350178   (3388 kB)
+      .init : 0x8c3fd000 - 0x8c422000   ( 148 kB)
+      .data : 0x8c35b290 - 0x8c3fcf8c   ( 647 kB)
+      .text : 0x8c001000 - 0x8c35b290   (3432 kB)
 SLUB: HWalign=32, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
 rcu: Preemptible hierarchical RCU implementation.
 rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
@@ -59,7 +59,7 @@ VFS: Finished mounting rootfs on nullfs
 Performance Events: sh7750 support registered
 rcu: Hierarchical SRCU implementation.
 rcu: 	Max phase no-delay instances is 1000.
-Memory: 11308K/16384K available (3384K kernel code, 202K rwdata, 436K rodata, 148K init, 94K bss, 4464K reserved, 0K cma-reserved)
+Memory: 11224K/16384K available (3428K kernel code, 202K rwdata, 440K rodata, 148K init, 95K bss, 4512K reserved, 0K cma-reserved)
 devtmpfs: initialized
 posixtimers hash table entries: 512 (order: 0, 2048 bytes, linear)
 futex hash table entries: 256 (3072 bytes on 1 NUMA nodes, total 3 KiB, linear).
@@ -86,20 +86,19 @@ clocksource: Switched to clocksource sh-tmu.0
 NET: Registered PF_INET protocol family
 IP idents hash table entries: 2048 (order: 2, 16384 bytes, linear)
 tcp_listen_portaddr_hash hash table entries: 1024 (order: 0, 4096 bytes, linear)
-Table-perturb hash table entries: 256 (order: 0, 1024 bytes, linear)
 TCP established hash table entries: 1024 (order: 0, 4096 bytes, linear)
 TCP bind hash table entries: 1024 (order: 1, 8192 bytes, linear)
 TCP: Hash tables configured (established 1024 bind 1024)
 UDP hash table entries: 256 (order: 1, 8192 bytes, linear)
-maple (null): detected Dreamcast Mouse: function 0x200: at (0, 0)
+NET: Registered PF_UNIX/PF_LOCAL protocol family
+maple (null): detected Dreamcast Controller: function 0x1: at (0, 0)
 maple (null): no driver found
-maple (null): detected Dreamcast Controller: function 0x1: at (1, 0)
+maple (null): detected Keyboard: function 0x40: at (1, 0)
 maple (null): no driver found
 maple (null): detected Dreamcast Controller: function 0x1: at (2, 0)
 maple (null): no driver found
-maple (null): detected Keyboard: function 0x40: at (3, 0)
+maple (null): detected Dreamcast Mouse: function 0x200: at (3, 0)
 maple (null): no driver found
-NET: Registered PF_UNIX/PF_LOCAL protocol family
 RPC: Registered named UNIX socket transport module.
 RPC: Registered udp transport module.
 RPC: Registered tcp transport module.
@@ -112,10 +111,10 @@ maple (null): no driver found
 workingset: timestamp_bits=30 (anon: 25) max_order=12 bucket_order=0 (anon: 0)
 squashfs: version 4.0 (2009/01/31) Phillip Lougher
 Console: switching to colour frame buffer device 80x30
-fb0: NEC PowerVR2 (rev 1.1) frame buffer device, using 600k/8192k of video memory
+fb0: NEC PowerVR2 (rev 1.1) frame buffer device, using 600k/2048k of video memory
 fb0: Mode 640x480-16 pitch = 1280 cable: VGA video output: VGA
 fb0: registering with SQ API
-sqremap:    NEC PowerVR2  [2048 pages]  va 0xe0000000   pa 0xa5000000
+sqremap:    NEC PowerVR2  [ 512 pages]  va 0xe0000000   pa 0xa5000000
 fb0: Mapped video memory to SQ addr 0xe0000000
 SuperH (H)SCI(F) driver initialized
 sh-sci.0: ttySC0 MMIO:0xffe00000 (irq = 39, base_baud = 0) is a sci
@@ -123,10 +122,11 @@ sh-sci.1: ttySC1 MMIO:0xffe80000 (irq = 56, base_baud = 0) is a scif
 printk: legacy console [ttySC1] enabled
 pvr2_dc: /dev/pvr ready (VRAM 8MB, regs, TA FIFO, CH2-DMA submit)
 brd: module loaded
+vramblk: 6144 KiB of VRAM at 0x5200000
 loop: module loaded
 Dreamcast_visual_memory 2:01.E: VMU LCD at (2, 1) registered as vmu_lcd0
 lan_adapter lan_adapter (unnamed net_device) (uninitialized): no MB86967 found (slot empty or modem fitted?)
-Dreamcast_visual_memory 2:01.E: VMU device at partition 0 has 200 user blocks with a root block at 255
+Dreamcast_visual_memory 2:01.E: VMU device at partition 0 has 240 user blocks with a root block at 255
 8139too 0000:00:00.0: enabling device (0006 -> 0007)
 8139too 0000:00:00.0 eth0: RealTek RTL8139 at 0x(ptrval), 00:d0:f1:03:21:ca, IRQ 99
 PPP generic driver version 2.4.2
@@ -135,17 +135,19 @@ PPP Deflate Compression module registered
 PPP MPPE Compression module registered
 SLIP: version 0.8.4-NET3.019-NEWTTY (dynamic channels, max=256).
 gdrom: CD-ROM DRIVE     from SE               with firmware 6.42            
-gdrom: Registered with major number 254
+gdrom: Registered with major number 253
 cdrom: Uniform CD-ROM driver Revision: 3.20
 mousedev: PS/2 mouse device common for all mice
-input: Keyboard as /devices/maple/3:00.40/input/input0
-input: Dreamcast Mouse as /devices/maple/0:00.200/input/input1
-input: Dreamcast Controller as /devices/maple/1:00.1/input/input2
+input: Keyboard as /devices/maple/1:00.40/input/input0
+input: Dreamcast Mouse as /devices/maple/3:00.200/input/input1
+input: Dreamcast Controller as /devices/maple/0:00.1/input/input2
 input: Dreamcast Controller as /devices/maple/2:00.1/input/input3
 AICA AICA: ALSA Driver for Yamaha AICA Super Intelligent Sound Processor
 NET: Registered PF_PACKET protocol family
 8139too 0000:00:00.0 eth0: link up, 100Mbps, full-duplex, lpa 0xC1E1
-Sending DHCP requests ., OK
+Sending DHCP requests .
+random: crng init done
+., OK
 IP-Config: Got DHCP answer from 192.168.0.1, my address is 192.168.0.38
 IP-Config: Complete:
      device=eth0, hwaddr=00:d0:f1:03:21:ca, ipaddr=192.168.0.38, mask=255.255.255.0, gw=192.168.0.1
@@ -165,4 +167,4 @@ Run /init as init process
     HOME=/
     TERM=linux
 ISO 9660 Extensions: RRIP_1991A
-random: crng init done
+Adding 6140k swap on /dev/vramblk0.  Priority:10 extents:1 across:6140k SS
